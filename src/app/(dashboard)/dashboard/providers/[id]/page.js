@@ -45,7 +45,7 @@ const MCODE_LEASE_PROVIDERS = new Set(["minimax-code", "minimax-code-global"]);
 // Providers whose registry list is only an offline fallback: the dashboard
 // renders the live per-connection catalog from GET /api/providers/[id]/models
 // when one resolves, and falls back to the static rows otherwise.
-const LIVE_MODEL_CATALOG_PROVIDERS = new Set(["cursor", "zed", "claude", "commandcode"]);
+const LIVE_MODEL_CATALOG_PROVIDERS = new Set(["cursor", "zed", "claude", "commandcode", "antigravity"]);
 
 const AUTO_PING_SETTINGS_KEYS = {
   claude: "claudeAutoPing",
@@ -55,6 +55,8 @@ const AUTO_PING_SETTINGS_KEYS = {
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+const RECONNECT_UNSUPPORTED_PROVIDERS = new Set(["kiro", "cursor", "zed", "gitlab", "codex", "xai", "trae", "windsurf", "xiaomi-mimo", "antigravity-enterprise"]);
 
 export default function ProviderDetailPage() {
   const params = useParams();
@@ -66,7 +68,7 @@ export default function ProviderDetailPage() {
   const [providerNode, setProviderNode] = useState(null);
   const [proxyPools, setProxyPools] = useState([]);
   const [showOAuthModal, setShowOAuthModal] = useState(false);
-  const [reauthConnection, setReauthConnection] = useState(null);
+  const [reconnectConnection, setReconnectConnection] = useState(null);
   const [showXiaomiMimoModal, setShowXiaomiMimoModal] = useState(false);
   const [showIFlowCookieModal, setShowIFlowCookieModal] = useState(false);
   const [showAddApiKeyModal, setShowAddApiKeyModal] = useState(false);
@@ -175,6 +177,9 @@ export default function ProviderDetailPage() {
   const authModes = providerInfo?.authModes || [];
   const isOAuth = !!OAUTH_PROVIDERS[providerId] || !!FREE_PROVIDERS[providerId] || authModes.includes("oauth");
   const supportsApiKeyAuth = !!APIKEY_PROVIDERS[providerId] || authModes.includes("apikey");
+  // Reconnect reuses the generic OAuthModal → /exchange or /poll. Providers with their own
+  // login modal or a server-side proxy that saves the connection itself are not wired yet.
+  const supportsReconnect = isOAuth && !RECONNECT_UNSUPPORTED_PROVIDERS.has(providerId);
   const isFreeNoAuth = !!FREE_PROVIDERS[providerId]?.noAuth;
   // models[] is the union of static PROVIDER_MODELS + kilo free models + OR-detected.
   // Family-dedup'd (dated snapshots collapse with their latest pointer).
@@ -879,7 +884,18 @@ export default function ProviderDetailPage() {
   const handleOAuthSuccess = () => {
     fetchConnections();
     setShowOAuthModal(false);
-    setReauthConnection(null);
+    setReconnectConnection(null);
+  };
+
+  const closeOAuthModal = () => {
+    setShowOAuthModal(false);
+    setReconnectConnection(null);
+  };
+
+  const handleReconnect = (connection) => {
+    setShowEditModal(false);
+    setReconnectConnection(connection);
+    setShowOAuthModal(true);
   };
 
   const handleIFlowCookieSuccess = () => {
@@ -1643,7 +1659,7 @@ export default function ProviderDetailPage() {
             scheduleSummary: getScheduleSlotLabels(autoPing.schedules?.[conn.id]).join(" / "),
           } : null) : null}
           onConfigureAutoPing={(conn) => setScheduleConnection(conn)}
-          onReauthorize={providerId === "claude" ? (conn) => { setReauthConnection(conn); setShowOAuthModal(true); } : null}
+          onReauthorize={providerId === "claude" ? (conn) => { setReconnectConnection(conn); setShowOAuthModal(true); } : null}
           proxyPools={proxyPools}
           onUpdateProxy={updateConnectionProxy}
           oneByOneResults={oneByOneResults}
@@ -2041,10 +2057,11 @@ export default function ProviderDetailPage() {
           isOpen={showOAuthModal}
           provider={providerId}
           providerInfo={providerInfo}
-          reauthConnection={reauthConnection}
+          reconnectConnection={reconnectConnection}
+          reconnectConnectionId={reconnectConnection?.id || null}
           // Refresh only: the modal shows its success view and closes on Done.
           onSuccess={fetchConnections}
-          onClose={() => { setShowOAuthModal(false); setReauthConnection(null); }}
+          onClose={closeOAuthModal}
         />
       )}
 
@@ -2085,6 +2102,7 @@ export default function ProviderDetailPage() {
         connection={selectedConnection}
         proxyPools={proxyPools}
         onSave={handleUpdateConnection}
+        onReconnect={supportsReconnect ? handleReconnect : undefined}
         onClose={() => setShowEditModal(false)}
       />
       {isCompatible && (

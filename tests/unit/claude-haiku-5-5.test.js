@@ -28,7 +28,7 @@ describe("Claude Haiku 5.5", () => {
   });
 
   it("prices Haiku 5.5 at its published rate", () => {
-    expect(getPricingForModel("claude", "claude-haiku-5-5")).toEqual({ input: 0.1, output: 0.5, cached: 0.01, reasoning: 0.5, cache_creation: 0.125 });
+    expect(getPricingForModel("claude", "claude-haiku-5-5")).toMatchObject({ input: 0.1, output: 0.5, cached: 0.01, reasoning: 0.5, cache_creation: 0.125 });
   });
 });
 

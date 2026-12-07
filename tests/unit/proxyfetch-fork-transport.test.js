@@ -91,11 +91,11 @@ describe("proxyFetch fork transport guards", () => {
     }
   });
 
-  it("keeps Node's curve list unless NINEROUTER_TLS_ECDH_CURVE pins one", async () => {
+  it("offers classical curve fallbacks by default unless NINEROUTER_TLS_ECDH_CURVE pins one", async () => {
     clearProxyEnv();
     let { mod, seen } = await loadWithAgentSpy();
     await mod.getDirectDispatcher(false);
-    expect(seen[0].connect.ecdhCurve).toBe(tls.DEFAULT_ECDH_CURVE);
+    expect(seen[0].connect.ecdhCurve).toBe("X25519:P-256:P-384");
 
     vi.doUnmock("undici");
     vi.resetModules();

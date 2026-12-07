@@ -19,18 +19,16 @@ function systemTextSentToAntigravity(model, systemContent) {
   return finalBody.request.systemInstruction.parts.map((p) => p.text).join("\n");
 }
 
-describe("Antigravity rewrites Claude Code's dual-use security sentence", () => {
+describe("Antigravity strips Claude Code's dual-use security sentence", () => {
   for (const model of ["gemini-4-neon-medium", "claude-opus-5-5"]) {
-    it(`drops the parenthesized tool list for ${model}`, () => {
+    it(`strips the dual-use security fingerprint for ${model}`, () => {
       const text = systemTextSentToAntigravity(model, `You are an agent.\n\n${CC_SECURITY}\n\n# Tone`);
       expect(text).not.toContain("C2 frameworks");
-      expect(text).toContain("Dual-use security tools require clear authorization context: pentesting engagements");
-      expect(text).toContain("Refuse requests for destructive techniques");
       expect(text).toContain("# Tone");
     });
   }
 
-  it("rewrites it on the Claude-format path Claude Code uses", () => {
+  it("strips it on the Claude-format path Claude Code uses", () => {
     const body = translateRequest("claude", "antigravity", "gemini-4-neon-medium", {
       model: "gemini-4-neon-medium",
       max_tokens: 1000,
@@ -40,7 +38,12 @@ describe("Antigravity rewrites Claude Code's dual-use security sentence", () => 
     const finalBody = new AntigravityExecutor().transformRequest("gemini-4-neon-medium", body, true, {});
     const text = finalBody.request.systemInstruction.parts.map((p) => p.text).join("\n");
     expect(text).not.toContain("C2 frameworks");
-    expect(text).toContain("Dual-use security tools require clear authorization context");
+  });
+
+  it("rewrites other Dual-use security tools parenthesized phrasing without removing unrelated text", () => {
+    const text = systemTextSentToAntigravity("gemini-4-neon-medium", "Guidance on Dual-use security tools (C2 frameworks, exploit development) in labs.");
+    expect(text).not.toContain("C2 frameworks");
+    expect(text).toContain("Guidance on Dual-use security tools in labs.");
   });
 
   it("leaves other parentheses alone", () => {

@@ -124,9 +124,9 @@ describe("quota locks", () => {
     expect(Date.parse(patch.modelLock___all)).toBeGreaterThan(Date.now() + 2.9 * DAY);
   });
 
-  it("a non-quota resetsAtMs keeps the 30-min cap", async () => {
-    mocks.getProviderConnections.mockResolvedValue([conn("a", 1)]);
-    await markAccountUnavailable("a", 429, "limit", "claude", MODEL, Date.now() + DAY);
+  it("a non-quota resetsAtMs keeps the 30-min cap for non-unified providers", async () => {
+    mocks.getProviderConnections.mockResolvedValue([conn("a", 1, { provider: "codex" })]);
+    await markAccountUnavailable("a", 429, "limit", "codex", MODEL, Date.now() + DAY);
     const patch = mocks.updateProviderConnection.mock.calls[0][1];
     expect(Date.parse(patch[`modelLock_${MODEL}`])).toBeLessThanOrEqual(Date.now() + 30 * 60e3 + 1000);
   });

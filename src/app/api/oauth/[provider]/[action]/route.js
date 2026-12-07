@@ -95,6 +95,39 @@ async function completeXaiManualCode(code, state) {
   }
 }
 
+// Reconnect: write the fresh tokens onto an existing connection instead of creating one,
+// so its id, name, priority, isActive and settings (proxy, etc.) survive a re-login.
+async function saveOAuthConnection(provider, data, reconnectConnectionId) {
+  if (!reconnectConnectionId) return createProviderConnection(data);
+  const existing = await getProviderConnectionById(String(reconnectConnectionId));
+  if (!existing || existing.provider !== provider || (provider === "claude" && existing.authType !== "oauth")) {
+    const err = new Error("Connection to reconnect not found for this provider");
+    err.code = "RECONNECT_NOT_FOUND";
+    throw err;
+  }
+  const before = existing.providerSpecificData || {};
+  const after = data.providerSpecificData || {};
+  if (provider === "claude" && before.accountUuid && after.accountUuid && before.accountUuid !== after.accountUuid) {
+    const err = new Error(
+      `This login is ${after.accountEmail || "a different account"}, but "${existing.name}" is ${before.accountEmail || "another account"}. Sign in with the matching account, or add it as a new connection.`
+    );
+    err.code = "RECONNECT_ACCOUNT_MISMATCH";
+    throw err;
+  }
+  const { name, priority, isActive, providerSpecificData, expiresAt, ...tokenFields } = data;
+  // Drop empty values so a provider that omits e.g. email doesn't blank the stored one.
+  const fresh = Object.fromEntries(Object.entries(tokenFields).filter(([, v]) => v != null));
+  const nowIso = new Date().toISOString();
+  return updateProviderConnection(existing.id, {
+    ...fresh,
+    expiresAt,
+    ...(provider === "claude" ? { lastRefreshAt: nowIso, reauthorizedAt: nowIso } : {}),
+    ...(providerSpecificData
+      ? { providerSpecificData: { ...before, ...providerSpecificData } }
+      : {}),
+  });
+}
+
 /**
  * Dynamic OAuth API Route
  * Handles: authorize, exchange, device-code, poll
@@ -385,7 +418,7 @@ export async function POST(request, { params }) {
     }
 
     if (action === "exchange") {
-      const { code, redirectUri, codeVerifier, state, meta, systemId } = body;
+      const { code, redirectUri, codeVerifier, state, meta, systemId, reconnectConnectionId } = body;
 
       // Xiaomi MiMo: no token exchange needed — the callback already decrypted the sk.
       // Just read the session result and create the connection.
@@ -541,35 +574,19 @@ export async function POST(request, { params }) {
         ? new Date(Date.now() + tokenData.expiresIn * 1000).toISOString()
         : null;
 
-      // Re-authorize an existing connection in place: keep its id, name, priority,
-      // proxy and pool policy; only the credentials change.
-      if (body.connectionId) {
+      // Legacy Claude re-authorize alias (`body.connectionId`) — routed through the unified
+      // reconnect path while preserving its provider guard and `reauthorized` response shape.
+      if (body.connectionId && !reconnectConnectionId) {
         if (!REAUTH_PROVIDERS.has(provider)) {
           return NextResponse.json({ error: `Re-authorize is not supported for ${provider}` }, { status: 400 });
         }
-        const existing = await getProviderConnectionById(String(body.connectionId));
-        if (!existing || existing.provider !== provider || existing.authType !== "oauth") {
-          return NextResponse.json({ error: "Connection not found" }, { status: 404 });
-        }
-        const before = existing.providerSpecificData || {};
-        const after = tokenData.providerSpecificData || {};
-        if (before.accountUuid && after.accountUuid && before.accountUuid !== after.accountUuid) {
-          return NextResponse.json({
-            error: `This login is ${after.accountEmail || "a different account"}, but "${existing.name}" is ${before.accountEmail || "another account"}. Sign in with the matching account, or add it as a new connection.`,
-          }, { status: 409 });
-        }
-        const connection = await updateProviderConnection(existing.id, {
-          accessToken: tokenData.accessToken,
-          refreshToken: tokenData.refreshToken,
-          expiresIn: tokenData.expiresIn,
+        const connection = await saveOAuthConnection(provider, {
+          provider,
+          authType: "oauth",
+          ...tokenData,
           expiresAt,
-          scope: tokenData.scope,
-          lastRefreshAt: new Date().toISOString(),
-          // Restart the login-age clock that oauth_expiry_watch.py reads.
-          reauthorizedAt: new Date().toISOString(),
-          providerSpecificData: { ...before, ...after },
           testStatus: "active",
-        });
+        }, body.connectionId);
         return NextResponse.json({
           success: true,
           reauthorized: true,
@@ -578,13 +595,13 @@ export async function POST(request, { params }) {
       }
 
       // Save to database
-      const connection = await createProviderConnection({
+      const connection = await saveOAuthConnection(provider, {
         provider,
         authType: "oauth",
         ...tokenData,
         expiresAt,
         testStatus: "active",
-      });
+      }, reconnectConnectionId);
 
       return NextResponse.json({ 
         success: true, 
@@ -598,7 +615,7 @@ export async function POST(request, { params }) {
     }
 
     if (action === "poll") {
-      const { deviceCode, codeVerifier, extraData } = body;
+      const { deviceCode, codeVerifier, extraData, reconnectConnectionId } = body;
 
       if (!deviceCode) {
         return NextResponse.json({ error: "Missing device code" }, { status: 400 });
@@ -632,7 +649,7 @@ export async function POST(request, { params }) {
       if (result.success) {
         // Save to database (legacy kimi-coding OAuth → dual-auth kimi)
         const providerId = provider === "kimi-coding" ? "kimi" : provider;
-        const connection = await createProviderConnection({
+        const connection = await saveOAuthConnection(providerId, {
           provider: providerId,
           authType: "oauth",
           ...result.tokens,
@@ -640,7 +657,7 @@ export async function POST(request, { params }) {
             ? new Date(Date.now() + result.tokens.expiresIn * 1000).toISOString() 
             : null,
           testStatus: "active",
-        });
+        }, reconnectConnectionId);
 
         return NextResponse.json({ 
           success: true, 
@@ -681,6 +698,11 @@ export async function POST(request, { params }) {
     if (/invalid_grant/.test(error.message)) {
       return NextResponse.json({ error: STALE_CODE_MESSAGE }, { status: 400 });
     }
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    const status = error.code === "RECONNECT_NOT_FOUND"
+      ? 404
+      : error.code === "RECONNECT_ACCOUNT_MISMATCH"
+        ? 409
+        : 500;
+    return NextResponse.json({ error: error.message }, { status });
   }
 }

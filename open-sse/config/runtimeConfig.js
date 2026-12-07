@@ -87,6 +87,12 @@ export const FETCH_NONSTREAM_TIMEOUT_MS = Math.min(envMs("FETCH_NONSTREAM_TIMEOU
 // setTimeout's overflow limit). Env: COMBO_PROBE_TIMEOUT_MS.
 export const COMBO_PROBE_TIMEOUT_MS = Math.min(envMs("COMBO_PROBE_TIMEOUT_MS", 60 * 1000), STREAM_STALL_TIMEOUT_MS);
 
+// MiniMax Code gateways can delay headers until generation has finished.
+export const MINIMAX_CODE_RESPONSE_HEADERS_TIMEOUT_MS = envMs(
+  "MINIMAX_CODE_RESPONSE_HEADERS_TIMEOUT_MS",
+  FETCH_CONNECT_TIMEOUT_MS
+);
+
 // Keep-alive socket TTL. Cap it below upstream/edge idle windows (Cloudflare, AWS Global
 // Accelerator / NVIDIA NIM) that drop idle sockets without a TCP RST. keepAliveMaxTimeout is
 // clamped to the same value so an upstream `Keep-Alive` header cannot extend it to 600s.

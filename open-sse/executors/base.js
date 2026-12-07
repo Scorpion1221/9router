@@ -154,10 +154,19 @@ export class BaseExecutor {
 
       if (!retryAttemptsByUrl[urlIndex]) retryAttemptsByUrl[urlIndex] = 0;
 
+      // Subclass may answer locally instead of sending (e.g. a request the upstream
+      // already refused recently — same answer, zero upstream calls).
+      if (this.beforeUpstreamFetch) {
+        const local = await this.beforeUpstreamFetch(transformedBody, { model, body, stream, credentials, url });
+        if (local) return { response: local, url, headers, transformedBody };
+      }
+
       // Abort if upstream doesn't return response headers within connection timeout
       const connectCtrl = new AbortController();
       const timeoutMs = this.config?.timeoutMs || this.connectTimeoutMs(stream);
-      const connectTimer = setTimeout(() => connectCtrl.abort(new Error("fetch connect timeout")), timeoutMs);
+      const connectTimer = setTimeout(() => {
+        connectCtrl.abort(new Error(`Upstream did not send response headers within ${timeoutMs} ms`));
+      }, timeoutMs);
       const mergedSignal = signal ? AbortSignal.any([signal, connectCtrl.signal]) : connectCtrl.signal;
 
       try {
@@ -183,14 +192,20 @@ export class BaseExecutor {
         // Every response (success, error, retried) carries the account's live quota.
         recordQuotaHeaders(this.provider, credentials?.connectionId, response.headers);
 
-        if (await tryRetry(urlIndex, response.status, `status ${response.status}`, response)) {
+        // Subclass may veto any further retry/fallback (e.g. a per-request budget on
+        // upstream 429s), in which case this response goes back to the caller as-is.
+        const retryAllowed = this.beforeUpstreamRetry
+          ? await this.beforeUpstreamRetry(response, { model, body, credentials, urlIndex, transformedBody })
+          : true;
+
+        if (retryAllowed && await tryRetry(urlIndex, response.status, `status ${response.status}`, response)) {
           // A 502 from an edge is typically a poisoned keep-alive socket — retry fresh.
           if (response.status === HTTP_STATUS.BAD_GATEWAY) forceFreshSocketByUrl[urlIndex] = true;
           urlIndex--;
           continue;
         }
 
-        if (this.shouldRetry(response.status, urlIndex)) {
+        if (retryAllowed && this.shouldRetry(response.status, urlIndex)) {
           log?.debug?.("RETRY", `${response.status} on ${url}, trying fallback ${urlIndex + 1}`);
           lastStatus = response.status;
           continue;
@@ -199,16 +214,18 @@ export class BaseExecutor {
         return { response, url, headers, transformedBody };
       } catch (error) {
         clearTimeout(connectTimer);
+        const isConnectTimeout = connectCtrl.signal.aborted && mergedSignal.reason === connectCtrl.signal.reason;
+        if (isConnectTimeout) error = connectCtrl.signal.reason;
         lastError = error;
         // Caller cancelled (client gone). fetch rejects with the abort *reason*, which
         // isn't always an AbortError (Next uses ResponseAborted), so check the signal.
-        if (signal?.aborted || (error.name === "AbortError" && !connectCtrl.signal.aborted)) throw error;
-        const headersTimedOut = connectCtrl.signal.aborted || error.cause?.code === "UND_ERR_HEADERS_TIMEOUT";
+        if (signal?.aborted || (error.name === "AbortError" && !isConnectTimeout)) throw error;
+        const headersTimedOut = isConnectTimeout || error.cause?.code === "UND_ERR_HEADERS_TIMEOUT";
         dbg("FETCH", `${this.provider.toUpperCase()} ✖ ${error.name}: ${error.message}${headersTimedOut ? " (headers timeout)" : ""}`);
         if (headersTimedOut) {
           // The upstream took the request and may still be generating (and billing):
           // replaying it on the same URL only repeats that. Move on instead.
-          lastError = new Error(`fetch connect timeout: ${HEADER_TIMEOUT_MARKER} ${timeoutMs}ms (stream=${!!stream})`, { cause: error });
+          lastError = new Error(`Upstream did not send response headers within ${timeoutMs} ms (${HEADER_TIMEOUT_MARKER} ${timeoutMs}ms, stream=${!!stream})`, { cause: error });
           if (urlIndex + 1 < fallbackCount) continue;
           throw lastError;
         }

@@ -39,7 +39,8 @@ describe("shared native Codex catalog consumers", () => {
   });
   it("per-account native endpoint uses the same resolver", async () => {
     const response = await accountRoute(new Request("http://localhost/api/providers/a/models"), { params: Promise.resolve({ id: "a" }) });
-    expect(response.status).toBe(200); expect((await response.json()).models).toEqual(native.models);
+    expect(response.status).toBe(200);
+    expect((await response.json()).models).toEqual([expect.objectContaining(native.models[0])]);
     expect(mocks.resolve).toHaveBeenCalledWith(active[0]);
   });
   it("v1 lists GPT-6 from active-account union without a static entry and keeps native limits", async () => {

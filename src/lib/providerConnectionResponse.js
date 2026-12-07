@@ -17,10 +17,15 @@ export function toProviderConnectionResponse(connection) {
     safe = { ...safe, providerSpecificData: psd };
   }
 
-  if (!usesAwsCredentialForm(connection.provider) || !connection.providerSpecificData) {
+  if (!connection.providerSpecificData) {
     return safe;
   }
 
-  const { sessionToken, ...providerSpecificData } = safe.providerSpecificData || {};
+  // Credentials that live inside providerSpecificData must never reach the client.
+  const { sessionToken, opendesignControlKey, ...providerSpecificData } = safe.providerSpecificData || {};
+  if (!usesAwsCredentialForm(connection.provider) && opendesignControlKey === undefined) {
+    return safe;
+  }
+
   return { ...safe, providerSpecificData };
 }
