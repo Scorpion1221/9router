@@ -144,11 +144,15 @@ function resolveCacheSessionId(body, credentials) {
 }
 
 function normalizeReasoningEffort(model, value, nativeLevels) {
+  const isLite = isCodexResponsesLiteModel(model);
+  // Codex HTTP /responses rejects client-only effort tiers (ultra, persistent) on
+  // Responses Lite models even when the live /models manifest advertises them.
+  if (isLite && (value === "ultra" || value === "persistent")) return "max";
+  if (isLite && (value === "none" || value === "minimal")) return "low";
   const supportedLevels = nativeLevels || getThinkingLevels("codex", model);
   if (supportedLevels?.includes(value)) return value;
-  if (isCodexResponsesLiteModel(model) && (value === "none" || value === "minimal")) return "low";
-  if (value === "ultra" && supportedLevels?.includes("max")) return "max";
-  if (value === "max" || value === "ultra") return "xhigh";
+  if ((value === "ultra" || value === "persistent") && supportedLevels?.includes("max")) return "max";
+  if (value === "max" || value === "ultra" || value === "persistent") return "xhigh";
   return value;
 }
 

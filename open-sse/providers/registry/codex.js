@@ -5,7 +5,7 @@ const CODEX_EXTENDED_CONTEXT_WINDOW = 872000;
 
 // Codex CLI version seen by OpenAI's backend — single source for the Version /
 // User-Agent identity headers. Update only after upstream compatibility validation; no local CLI is invoked.
-const CODEX_CLI_VERSION = "0.167.1";
+const CODEX_CLI_VERSION = "0.177.3";
 const GPT_6_LITE_THINKING_LEVELS = ["low", "medium", "high", "xhigh", "max"];
 
 export default {
@@ -56,6 +56,10 @@ export default {
     },
   },
   models: [
+    // GPT 6.3 Astra requires Codex client identity >= 0.177.0 (older identities get 400
+    // model_not_in_accessible_catalog) and uses Responses Lite with a 272k Codex window (872k max).
+    { id: "gpt-6.3-astra", name: "GPT 6.3 Astra", responsesLite: true, thinkingLevels: GPT_6_LITE_THINKING_LEVELS, contextWindow: CODEX_GPT_CONTEXT_WINDOW },
+    { id: "gpt-6.3-astra[1m]", name: "GPT 6.3 Astra (extended context)", upstreamModelId: "gpt-6.3-astra", responsesLite: true, thinkingLevels: GPT_6_LITE_THINKING_LEVELS, contextWindow: CODEX_EXTENDED_CONTEXT_WINDOW },
     // codex-rs/models-manager/models.json (2026-11-17): both use Responses Lite; Codex windows
     // are 500k for Sol and 272k for Astra (the API model is 1.05M).
     { id: "gpt-6.2-astra", name: "GPT 6.2 Astra", responsesLite: true, thinkingLevels: GPT_6_LITE_THINKING_LEVELS, contextWindow: CODEX_GPT_CONTEXT_WINDOW },

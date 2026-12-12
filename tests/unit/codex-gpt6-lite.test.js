@@ -54,6 +54,7 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
   });
 
   it.each([
+    ["gpt-6.3-astra", 272000, { input: 8, cached: 0.4, cache_creation: 10, output: 40 }],
     ["gpt-6.2-astra", 272000, { input: 8, cached: 0.4, cache_creation: 10, output: 40 }],
     ["gpt-6.2-sol", 500000, { input: 2, cached: 0.1, cache_creation: 2.5, output: 10 }],
   ])("lists %s as a Lite model with its Codex window and pricing", (model, contextWindow, pricing) => {
@@ -218,6 +219,27 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     expect(body.reasoning.context).toBe("all_turns");
   });
 
+  it("clamps gpt-6.3-astra client-only ultra/persistent efforts to max even when advertised in native metadata", () => {
+    const native = {
+      id: "gpt-6.3-astra",
+      reasoningLevels: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+      defaultReasoningLevel: "medium",
+    };
+    const executor = new CodexExecutor();
+    for (const effort of ["ultra", "persistent"]) {
+      const body = executor.transformRequest(
+        "gpt-6.3-astra",
+        { model: "gpt-6.3-astra", input: "hello", reasoning: { effort } },
+        true,
+        { ...credentials, codexModelMetadata: native }
+      );
+      expect(body.reasoning).toEqual({ effort: "max", context: "all_turns" });
+    }
+    const ext = getModelsByProviderId("codex").find((item) => item.id === "gpt-6.3-astra[1m]");
+    expect(ext).toMatchObject({ upstreamModelId: "gpt-6.3-astra", responsesLite: true, contextWindow: 872000 });
+    expect(getCapabilitiesForModel("codex", "gpt-6.3-astra[1m]")).toMatchObject({ contextWindow: 872000, maxOutput: 128000 });
+  });
+
   it("maps GPT-6.1 Sol's Codex-only ultra effort to max", () => {
     const body = new CodexExecutor().transformRequest("gpt-6.1-sol", {
       model: "gpt-6.1-sol", input: "hello", reasoning: { effort: "ultra" },
@@ -241,8 +263,8 @@ describe("Codex GPT-6 Sol/Luna transport", () => {
     const body = JSON.parse(options.body);
     expect(url).toBe("https://chatgpt.com/backend-api/codex/responses");
     expect(options.headers["x-openai-internal-codex-responses-lite"]).toBe("true");
-    expect(options.headers.version).toBe("0.167.1");
-    expect(options.headers["User-Agent"]).toBe("codex_cli_rs/0.167.1");
+    expect(options.headers.version).toBe("0.177.3");
+    expect(options.headers["User-Agent"]).toBe("codex_cli_rs/0.177.3");
     expect(body.model).toBe("gpt-6-luna");
     expect(body.instructions).toBe("");
     expect(body.input[0].type).toBe("additional_tools");

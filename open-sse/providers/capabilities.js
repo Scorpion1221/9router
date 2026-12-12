@@ -312,6 +312,9 @@ export const PROVIDER_CAPABILITIES = {
     "claude-haiku-5-5": { vision: true, reasoning: true, search: true, thinkingFormat: "commandcode", thinkingEffortSupported: true, contextWindow: 1000000, maxOutput: 128000 },
   },
   "codex": {
+    "gpt-6.3-astra":             CODEX_GPT_5_CAPS,
+    "gpt-6.3-astra-review":      CODEX_GPT_5_CAPS,
+    "gpt-6.3-astra[1m]":         CODEX_EXTENDED_CAPS,
     "gpt-6.2-astra":             CODEX_GPT_5_CAPS,
     "gpt-6.2-astra-review":      CODEX_GPT_5_CAPS,
     // models.json gives gpt-6.2-sol the same 500k Codex window as gpt-6.1-terra.
