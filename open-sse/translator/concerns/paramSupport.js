@@ -33,6 +33,8 @@ export function normalizeMaxCompletionTokens(provider, model, body) {
 const STRIP_RULES = [
   // All Claude models: temperature deprecated/rejected upstream (Anthropic 400). #1748
   { match: /claude/i, drop: ["temperature"] },
+  // Claude Opus/Sonnet 5.6 reject top_p and top_k alongside temperature (Anthropic 400).
+  { match: /claude-(?:opus|sonnet)-5[.-]6/i, drop: ["top_p", "top_k"] },
   // GitHub Copilot gpt-5.4: temperature unsupported.
   { provider: "github", match: /gpt-5\.4/i, drop: ["temperature"] },
   // GitHub Copilot Claude (except opus/sonnet 4.6): thinking + reasoning_effort rejected. #713

@@ -78,6 +78,7 @@ export function normalizeKiroUpstreamModelId(model) {
   const id = model.toLowerCase().replace(ANTHROPIC_SNAPSHOT_SUFFIX, "");
 
   if (id.includes("sonnet")) {
+    if (id.includes("5.6") || id.includes("5-6")) return "claude-sonnet-5.6";
     if (id.includes("5.5") || id.includes("5-5")) return "claude-sonnet-5.5";
     if (id.includes("4.6") || id.includes("4-6")) return "claude-sonnet-4.6";
     if (id.includes("sonnet-5") || id.includes("sonnet.5")) return "claude-sonnet-5";
@@ -87,6 +88,7 @@ export function normalizeKiroUpstreamModelId(model) {
   }
   if (id.includes("fable")) return "claude-fable-5";
   if (id.includes("opus")) {
+    if (id.includes("5.6") || id.includes("5-6")) return "claude-opus-5.6";
     if (id.includes("5.5") || id.includes("5-5")) return "claude-opus-5.5";
     if (id.includes("opus-5") || id.includes("opus.5") || id.includes("opus 5")) return "claude-opus-5";
     if (id.includes("4.8") || id.includes("4-8")) return "claude-opus-4.8";

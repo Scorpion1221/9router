@@ -233,6 +233,34 @@ export function normalizeClaudePassthrough(body, model = "") {
     if (Object.keys(body.output_config).length === 0) delete body.output_config;
   }
 
+  // 2b. Always-on adaptive / strict Claude 5.x models (e.g. Opus 5.6 / 5.5, Fable 5.2):
+  // guard passthrough requests from older CLI versions or cross-model aliases so
+  // thinking.type "disabled"/"enabled", forced tool_choice, and sampling params
+  // don't 400 upstream.
+  const modelCaps = model ? getCapabilitiesForModel("claude", model) : null;
+  if (modelCaps?.thinkingCanDisable === false) {
+    if (body.thinking?.type === "disabled") {
+      delete body.thinking;
+      const effort = body.output_config?.effort;
+      body.output_config = {
+        ...(body.output_config || {}),
+        effort: effort && effort !== "none" && effort !== "off" ? effort : "low",
+      };
+    } else if (body.thinking?.type === "enabled") {
+      const display = typeof body.thinking.display === "string" ? body.thinking.display : undefined;
+      body.thinking = { type: "adaptive", ...(display ? { display } : {}) };
+    }
+  }
+  if (modelCaps?.forcedToolChoice === false && (body.tool_choice?.type === "any" || body.tool_choice?.type === "tool")) {
+    const { disable_parallel_tool_use } = body.tool_choice;
+    body.tool_choice = { type: "auto", ...(disable_parallel_tool_use !== undefined ? { disable_parallel_tool_use } : {}) };
+  }
+  if (modelCaps?.samplingParams === false) {
+    delete body.temperature;
+    delete body.top_p;
+    delete body.top_k;
+  }
+
   const originalLastRole = Array.isArray(body.messages) ? body.messages[body.messages.length - 1]?.role : undefined;
 
   // 3. Wrap bare content-block objects as one-element arrays before folding.
@@ -518,10 +546,22 @@ export function prepareClaudeRequest(body, provider = null, apiKey = null, conne
     // between_tools only accepts effort up to high.
     const effort = body.output_config?.effort;
     if (effort === "xhigh" || effort === "max") body.output_config.effort = "high";
+  } else if (modelCaps.thinkingCanDisable === false && body.thinking?.type === "disabled") {
+    delete body.thinking;
+    const effort = body.output_config?.effort;
+    body.output_config = {
+      ...(body.output_config || {}),
+      effort: effort && effort !== "none" && effort !== "off" ? effort : "low",
+    };
   }
   if (modelCaps.forcedToolChoice === false && (body.tool_choice?.type === "any" || body.tool_choice?.type === "tool")) {
     const { disable_parallel_tool_use } = body.tool_choice;
     body.tool_choice = { type: "auto", ...(disable_parallel_tool_use !== undefined ? { disable_parallel_tool_use } : {}) };
+  }
+  if (modelCaps.samplingParams === false) {
+    delete body.temperature;
+    delete body.top_p;
+    delete body.top_k;
   }
 
   // Clamp max_tokens to the model's real output ceiling. Models whose caps

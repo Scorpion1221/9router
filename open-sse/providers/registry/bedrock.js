@@ -49,6 +49,10 @@ export default {
   // profiles an account has ACTIVE varies by account and region, so any id is allowed through.
   passthroughModels: true,
   models: [
+    { id: "us.anthropic.claude-opus-5-6", name: "Claude Opus 5.6" },
+    { id: "global.anthropic.claude-opus-5-6", name: "Claude Opus 5.6 (Global)" },
+    { id: "us.anthropic.claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
+    { id: "global.anthropic.claude-sonnet-5-6", name: "Claude Sonnet 5.6 (Global)" },
     { id: "us.anthropic.claude-opus-5", name: "Claude Opus 5" },
     { id: "us.anthropic.claude-sonnet-5", name: "Claude Sonnet 5" },
     { id: "us.anthropic.claude-fable-5-2", name: "Claude Fable 5.2" },
